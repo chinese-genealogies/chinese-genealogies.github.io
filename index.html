@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>An Automated Pipeline for Building Family Trees from Scanned Chinese Genealogies</title>
+<meta name="description" content="Companion to the paper: three short runs of genealogy pages, one per page design, taken through every stage of the pipeline from page image to family tree.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Serif+TC:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top wrap">
+  <h1>An Automated Pipeline for Building Family Trees from Scanned Chinese Genealogies</h1>
+  <ul class="authors">
+    <li><a href="https://bruceyy.com">Yue Yu</a><span>HKUST</span></li>
+    <li><a href="https://sites.google.com/view/carol-h-shiue/">Carol H. Shiue</a><span>HKUST, U Colorado, CEPR, NBER</span></li>
+    <li><a href="https://sites.google.com/view/wolfgangkeller/">Wolfgang Keller</a><span>HKUST, U Colorado, CEPR, NBER</span></li>
+  </ul>
+  <p class="lede">Chinese genealogies are among the longest continuous records of families available for any historical population. Genealogies typically express kinship relationships between individuals spatially in page layouts, and biographical entries of close relatives may extend across pages, sometimes in different sections of the volume. We develop an automated end-to-end pipeline that addresses these problems by combining layout-specific reading with the extraction of structured records, and finally the reconstruction of intergenerational links. Applied to a random sample of 120 genealogies, our pipeline recovers information on more than 250,000 men. Comparison with a manually transcribed genealogy shows agreement on 97 percent of father–son links.</p>
+  <ol class="highlights">
+    <li><b>From Page Images to Ordered Text</b>Each page’s layout is classified, OCR gives the position and size of every character, and a layout-specific reader reconstructs the reading order and records the relational cues carried by the page’s visual structure, in an “annotated transcription”.</li>
+    <li><b>From Ordered Text to Records</b>A vision–language model and a large language model (LLM) work in two passes: they first correct OCR and ordering errors against the page image, then parse the classical Chinese prose into person and essay records, with context carried across pages so that entries split by a page break are joined.</li>
+    <li><b>From Records to a Family Tree</b>Records are resolved into distinct individuals, linked to their fathers and assigned generations. Rule-based record linkage scores candidate fathers on corroborating evidence, and a global check repairs the tree and assigns generations jointly across the book.</li>
+  </ol>
+  <p class="about"><b>About this site.</b> Three short runs of real pages, one for each page design, are taken through every step of the pipeline, from the scanned page to the family tree. Every panel shows the pipeline’s own output on these pages. Choose a page design below, then follow one man through each stage.</p>
+</header>
+
+<div class="wrap">
+  <div class="picker" id="picker" role="group" aria-label="Page design"></div>
+  <section class="hero" id="hero" aria-label="Input and output"></section>
+  <section class="journey" id="journey" aria-label="One man through the pipeline"></section>
+</div>
+
+<nav class="rail" aria-label="Stages">
+  <div class="wrap" id="rail"></div>
+</nav>
+
+<main class="wrap">
+
+  <section class="strip-sec" id="pages">
+    <div class="strip-head">
+      <h3 style="margin:0;font-size:21px">The Pages</h3>
+      <span class="order-arrow"><svg viewBox="0 0 70 10" aria-hidden="true"><path d="M68 5H4" stroke="currentColor" stroke-width="1.3" fill="none"/><path d="M8 1.5 2 5l6 3.5" fill="currentColor"/></svg>read right to left</span>
+      <span class="lbl" id="pages-note"></span>
+    </div>
+    <div class="strip" id="strip" role="listbox" aria-label="Pages in reading order"></div>
+  </section>
+
+  <!-- ====================================================== STAGE 1 -->
+  <section class="stage" id="s1">
+    <div class="stage-head"><span class="badge">1</span><div><h2>From Page Images to Ordered Text</h2><div class="prob">Layout Carries the Meaning</div></div></div>
+
+    <div class="step" id="s1-1">
+      <div class="step-head"><span class="badge sm hollow">1</span><h3>Locating and Classifying Pages</h3></div>
+      <p class="cap">A vision–language model boxes each printed page on the scan and scores its layout. The class stays provisional: once OCR and band evidence are in, a page that disagrees with its neighbors is decided again.</p>
+      <div class="body" id="b-locate"></div>
+    </div>
+
+    <div class="step" id="s1-2">
+      <div class="step-head"><span class="badge sm hollow">2</span><h3>Recognizing Characters</h3></div>
+      <p class="cap">The OCR engine returns each character with its box, its alternatives and their confidence. The readers work from this geometry, not from the order in which the engine lists the characters.</p>
+      <div class="body" id="b-ocr"></div>
+      <h4 class="sub-step">Dividing the characters by size</h4>
+      <p class="cap" id="cap-otsu"></p>
+      <div class="body" id="b-otsu"></div>
+    </div>
+
+    <div class="step" id="s1-3">
+      <div class="step-head"><span class="badge sm hollow">3</span><h3>Book-Level Parameters</h3></div>
+      <p class="cap" id="cap-book"></p>
+      <div class="body" id="b-book"></div>
+    </div>
+
+    <div class="step" id="s1-4">
+      <div class="step-head"><span class="badge sm hollow">4</span><h3 id="h-reader">Ordering the Page</h3></div>
+      <p class="cap" id="cap-reader"></p>
+      <div class="body" id="b-reader"></div>
+    </div>
+  </section>
+
+  <!-- ====================================================== STAGE 2 -->
+  <section class="stage" id="s2">
+    <div class="stage-head"><span class="badge">2</span><div><h2>From Ordered Text to Records</h2><div class="prob">Entries Are Unstructured Text</div></div></div>
+
+    <div class="step" id="s2-1">
+      <div class="step-head"><span class="badge sm hollow">1</span><h3>Correcting the Text Against the Page</h3></div>
+      <p class="cap" id="cap-correct"></p>
+      <div class="body" id="b-correct"></div>
+    </div>
+
+    <div class="step" id="s2-2">
+      <div class="step-head"><span class="badge sm hollow">2</span><h3>Dividing the Text into Records</h3></div>
+      <p class="cap" id="cap-cont"></p>
+      <div class="body" id="b-cont"></div>
+    </div>
+
+    <div class="step" id="s2-3">
+      <div class="step-head"><span class="badge sm hollow">3</span><h3>Verifying Records and Standardizing Dates</h3></div>
+      <p class="cap">One record per man, holding his entry’s full text, so that every extracted field can be checked against the words it was read from. Point at a field to see them.</p>
+      <div class="body" id="b-record"></div>
+      <h4 class="sub-step">Standardizing the dates</h4>
+      <p class="cap">The LLM transcribes each date expression as written: a reign title, a year of the sexagenary cycle and a month. Code then converts it to a calendar year through a table of reign periods.</p>
+      <div class="body" id="b-dates"></div>
+    </div>
+  </section>
+
+  <!-- ====================================================== STAGE 3 -->
+  <section class="stage" id="s3">
+    <div class="stage-head"><span class="badge">3</span><div><h2>From Records to a Family Tree</h2><div class="prob">Records Are Scattered and Unlinked</div></div></div>
+
+    <div class="step" id="s3-1">
+      <div class="step-head"><span class="badge sm hollow">1</span><h3>Merging Records into Persons</h3></div>
+      <p class="cap">A man may be recorded more than once, for instance in a pedigree and again in a biographical register. Two records of the same name are merged only when the book corroborates that they are one man: the same father, a shared son or the same courtesy name. Each row below is one man, with every place the pages mention him.</p>
+      <div class="body" id="b-merge"></div>
+    </div>
+
+    <div class="step" id="s3-2">
+      <div class="step-head"><span class="badge sm hollow">2</span><h3>Linking Each Man to His Father</h3></div>
+      <p class="cap">Every candidate for a cited father is scored on the evidence listed beside the bars. A veto removes a candidate whatever its score.</p>
+      <div class="body" id="b-fathers"></div>
+    </div>
+
+    <div class="step" id="s3-3">
+      <div class="step-head"><span class="badge sm hollow">3</span><h3>Repairing the Tree</h3></div>
+      <p class="cap">The links are checked as a whole for cycles and impossible dates, and every man still without a father is reconsidered against the generation above him.</p>
+      <div class="body" id="b-repair"></div>
+    </div>
+
+    <div class="step" id="s3-4">
+      <div class="step-head"><span class="badge sm hollow">4</span><h3>Assigning Generations</h3></div>
+      <p class="cap">A biological link fixes only a difference of one generation, so linked men form rigid blocks. Each block is then placed as a whole by the generations its entries state, by birth years, or by generation characters.</p>
+      <div class="body" id="b-gens"></div>
+    </div>
+  </section>
+
+  <!-- ====================================================== OUTPUT -->
+  <section class="stage" id="out">
+    <div class="stage-head"><span class="badge hollow">✓</span><div><h2>The Family Tree</h2><div class="prob" style="color:var(--accent)">men as nodes; every edge keeps its evidence</div></div></div>
+    <p class="cap" style="margin-left:0;margin-top:12px">Select a man to see his record and the characters on the page it was read from. Sons are set right to left in order of birth, as the books set them.</p>
+    <div class="body" id="b-tree"></div>
+  </section>
+
+</main>
+
+<footer class="wrap">
+  <p>Every panel draws the output of the pipeline run on the pages shown. Page boxes, classes and band detections come from the book’s own run; OCR and every later step were run again on these pages alone, with the pipeline’s current code and settings and Gemini 3.8 Flash for its model steps.</p>
+  <p id="sources"></p>
+</footer>
+
+<div class="tip" id="tip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
