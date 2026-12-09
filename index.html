@@ -20,6 +20,11 @@
     <li><a href="https://sites.google.com/view/wolfgangkeller/">Wolfgang Keller</a><span>HKUST, U Colorado, CEPR, NBER</span></li>
   </ul>
   <p class="lede">Chinese genealogies are among the longest continuous records of families available for any historical population. Genealogies typically express kinship relationships between individuals spatially in page layouts, and biographical entries of close relatives may extend across pages, sometimes in different sections of the volume. We develop an automated end-to-end pipeline that addresses these problems by combining layout-specific reading with the extraction of structured records, and finally the reconstruction of intergenerational links. Applied to a random sample of 120 genealogies, our pipeline recovers information on more than 250,000 men. Comparison with a manually transcribed genealogy shows agreement on 97 percent of father–son links.</p>
+  <dl class="keynums">
+    <div><dt>120</dt><dd>genealogies, drawn at random</dd></div>
+    <div><dt>250,000+</dt><dd>men recovered from their pages</dd></div>
+    <div><dt>97%</dt><dd>of father–son links agree with a manual transcription</dd></div>
+  </dl>
   <ol class="highlights">
     <li><b>From Page Images to Ordered Text</b>Each page’s layout is classified, OCR gives the position and size of every character, and a layout-specific reader reconstructs the reading order and records the relational cues carried by the page’s visual structure, in an “annotated transcription”.</li>
     <li><b>From Ordered Text to Records</b>A vision–language model and a large language model (LLM) work in two passes: they first correct OCR and ordering errors against the page image, then parse the classical Chinese prose into person and essay records, with context carried across pages so that entries split by a page break are joined.</li>

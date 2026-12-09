@@ -427,7 +427,7 @@ function drawReader() {
   const caps = {
     vertical: ['Reading Vertical Pages', 'Large characters anchor the page. A heading set in small type, in its own column or in short columns beside a name, joins the name nearest to it horizontally; the text after a name is his entry. Entries are returned right to left, one line each.'],
     horizontal: ['Reading Horizontal Pages', 'Bands are detected as objects, checked against the book’s typical band height, and completed where a band holds no text. Each band is then read like a vertical page, right to left, and returned on its own with its number, because an entry continues into the same band of the next page. A column of notes that crosses every band is returned apart from them.'],
-    pedigree: ['Reading Pedigree Pages', 'A pedigree states kinship only by its lines. The characters are masked out and the remaining ink thinned to one pixel; from each man a search follows the lines downward, never up, and every man of the next layer inside its span is his son. Select a man to watch it.'],
+    pedigree: ['Reading Pedigree Pages', 'A pedigree states kinship only by its lines. The characters are masked out and the remaining ink thinned to one pixel; from each man a search follows the lines downward, never up, and every man of the next layer inside its span is his son. When the page comes into view, the search is run from every man, one layer after the next; select a man to trace his line alone.'],
   };
   const [tt, cc] = caps[P.class];
   $('#h-reader').textContent = tt; $('#cap-reader').textContent = cc;
@@ -506,15 +506,27 @@ function readerVertical(el, pg, P) {
   if (mine >= 0) hl(mine, true);
   let timer = null;
   const play = h('button', { class: 'btn', type: 'button', onclick: () => {
-    if (timer) { clearInterval(timer); timer = null; units.forEach((_, i) => hl(i, false)); play.textContent = 'play the reading order'; return; }
-    let k = 0; play.textContent = 'stop';
-    timer = setInterval(() => { units.forEach((_, i) => hl(i, false)); if (k >= units.length) { clearInterval(timer); timer = null; play.textContent = 'play the reading order'; if (mine >= 0) hl(mine, true); return; } hl(k++, true); }, 850);
-  } }, 'play the reading order');
+    if (vObs) { vObs.disconnect(); vObs = null; }
+    if (timer) { clearInterval(timer); timer = null; units.forEach((_, i) => hl(i, false)); if (mine >= 0) hl(mine, true); play.textContent = '▶ play the reading order'; return; }
+    let k = 0; play.textContent = '■ stop'; S.vplayed = true;
+    timer = setInterval(() => { if (!play.isConnected) { clearInterval(timer); return; } units.forEach((_, i) => hl(i, false)); if (k >= units.length) { clearInterval(timer); timer = null; play.textContent = '▶ play the reading order'; if (mine >= 0) hl(mine, true); return; } hl(k++, true); }, 850);
+  } }, '▶ play the reading order');
   const left = h('div', { class: 'panel' }, h('div', { class: 'ctrls' }, pagePicker(), play), v.el,
     legend([[sw({ color: 'var(--accent)', background: 'color-mix(in srgb, var(--accent) 12%, transparent)' }), 'name'], [sw({ color: 'var(--rust)' }), 'heading'], [sw({ color: 'var(--gray)' }), 'entry text'], [sw({ color: 'var(--gray)', borderWidth: '2.5px' }), 'continued from the previous page'], [h('span', { style: { width: '16px', borderTop: '1px solid var(--rust)', display: 'inline-block', transform: 'rotate(-30deg)' } }), 'heading joined to its name']]));
   const right = h('div', { class: 'panel' }, h('div', { class: 'ptitle' }, 'the annotated transcription', h('span', { class: 'lbl' }, 'one line per entry, recognition errors included')), lines);
   el.append(h('div', { class: 'two even' }, left, right));
+  // the reading order plays once by itself, the first time a vertical page comes into view
+  if (vObs) { vObs.disconnect(); vObs = null; }
+  if (!S.vplayed && !reduceMotion() && units.length > 1) {
+    vObs = new IntersectionObserver(es => {
+      if (!es.some(e => e.isIntersecting) || timer) return;
+      vObs.disconnect(); vObs = null;
+      setTimeout(() => { if (play.isConnected && !timer && !S.vplayed) play.click(); }, 400);
+    }, { threshold: 0.5 });
+    vObs.observe(v.el);
+  }
 }
+let vObs = null;
 
 function bandSplit(text) {
   const out = []; let curB = null;
@@ -588,7 +600,7 @@ function readerPedigree(el, pg, P) {
   const nodeEls = PD.nodes.map((n, i) => {
     const r = s('rect', { x: n.x1 - 4, y: n.y1 - 4, width: n.x2 - n.x1 + 8, height: n.y2 - n.y1 + 8, rx: 3, class: 'hit', style: { fill: 'var(--gray)', fillOpacity: .1, stroke: 'var(--gray)' }, 'stroke-width': 1.2 });
     r.addEventListener('click', () => pour(i));
-    onTip(r, () => `${zh(coreName(n.text) || n.text)}<br><span class="lbl">layer ${n.generation + 1}${PD.pours.some(p => p.parent === i && p.children.length) ? ' · select to trace' : ''}</span>`);
+    onTip(r, () => `${zh(coreName(n.text) || n.text)}<br><span class="lbl">layer ${n.generation + 1}${PD.pours.some(p => p.parent === i && p.children.length) ? ' · select to trace his line alone' : ''}</span>`);
     g.append(r); return r;
   });
   // layer numbers on a rail at the left
@@ -597,40 +609,121 @@ function readerPedigree(el, pg, P) {
   const rr = pg.W * 0.022;
   Object.entries(layers).forEach(([gen, ys]) => g.append(disk(-ml / 2, sum(ys) / ys.length, rr, +gen + 1, { hollow: true })));
   const ctx = v.cv.getContext('2d');
-  let anim = null;
+  const css = (k, d) => getComputedStyle(document.documentElement).getPropertyValue(k).trim() || d;
+  const accent = css('--accent', '#1c3f78');
+  // each search, with the lowest point it reached and the line of its span drawn under it
+  const P2 = PD.pours.map(p => { let maxY = 0; for (let k = 1; k < p.order.length; k += 2) maxY = Math.max(maxY, p.order[k]); return Object.assign({ n: p.order.length / 2, maxY }, p); });
+  const pourOf = pi => P2.find(q => q.parent === pi);
+  const NODE = {
+    idle: { fill: 'var(--gray)', fillOpacity: .1, stroke: 'var(--gray)' },
+    from: { fill: 'var(--rust)', fillOpacity: .22, stroke: 'var(--rust)' },
+    son: { fill: 'var(--rust)', fillOpacity: .1, stroke: 'var(--rust)' },
+    linked: { fill: 'var(--accent)', fillOpacity: .12, stroke: 'var(--accent)' },
+  };
+  const paintNode = (i, k) => { Object.assign(nodeEls[i].style, NODE[k]); nodeEls[i].setAttribute('stroke-width', k === 'from' ? 2.4 : k === 'idle' ? 1.2 : 1.8); };
+  // searches are drawn opaque on layers of their own, then laid on the page at the opacity wanted
+  const layer = () => { const c = h('canvas', { width: pg.W, height: pg.H }), x = c.getContext('2d'); x.fillStyle = accent; return { c, x }; };
+  const doneL = layer(), frontL = layer();
+  const lay = (L, a) => { ctx.globalAlpha = a; ctx.drawImage(L.c, 0, 0); ctx.globalAlpha = 1; };
+  // the pixels a search has reached so far, and the newest of them, its front
+  const dots = (x, p, upto) => { const o = p.order; for (let k = 0; k < upto; k++) x.fillRect(o[2 * k] - 2, o[2 * k + 1] - 2, 5, 5); };
+  const front = (p, upto) => { const o = p.order; if (upto >= p.n) return; for (let k = Math.max(0, upto - 45); k < upto; k++) frontL.x.fillRect(o[2 * k] - 6, o[2 * k + 1] - 6, 13, 13); };
+  // one frame: the layers already traced, faded, under the searches still running
+  const frame = (active, doneA) => {
+    ctx.clearRect(0, 0, pg.W, pg.H); frontL.x.clearRect(0, 0, pg.W, pg.H);
+    if (doneA) lay(doneL, doneA);
+    ctx.fillStyle = accent; active.forEach(([p, upto]) => { dots(ctx, p, upto); front(p, upto); });
+    lay(frontL, .3);
+  };
+  // the span under a man, and a drop to each son inside it
+  function spanMarks(p, into, pi) {
+    const yb = p.maxY + PD.avg_w * 0.35, [a, b] = p.span;
+    into.append(s('path', { d: `M${a} ${yb - 10}V${yb}H${b}V${yb - 10}`, fill: 'none', style: { stroke: 'var(--rust)' }, 'stroke-width': 2.2 }));
+    p.children.forEach(ci => { const nd = PD.nodes[ci]; into.append(s('line', { x1: nd.cx, y1: Math.max(yb, 0), x2: nd.cx, y2: nd.y1 - 6, style: { stroke: 'var(--rust)' }, 'stroke-width': 1.2, 'stroke-dasharray': '3 3' })); });
+    return yb;
+  }
+  let anim = null, wait = null;
+  const halt = () => { if (anim) cancelAnimationFrame(anim); if (wait) clearTimeout(wait); anim = wait = null; };
+  const resetView = () => { halt(); ctx.clearRect(0, 0, pg.W, pg.H); doneL.x.clearRect(0, 0, pg.W, pg.H); ctx.globalAlpha = 1; ctx.fillStyle = accent; clear(gs); nodeEls.forEach((_, i) => paintNode(i, 'idle')); rows.forEach(r => r.classList.remove('hl', 'pending', 'found')); };
+
+  // one man: his search, his span and the sons inside it
   function pour(pi) {
-    const p = PD.pours.find(q => q.parent === pi);
-    ctx.clearRect(0, 0, pg.W, pg.H); clear(gs); if (anim) cancelAnimationFrame(anim);
-    nodeEls.forEach(r => Object.assign(r.style, { fill: 'var(--gray)', stroke: 'var(--gray)' }));
+    resetView(); setStatus('');
     rows.forEach(r => r.classList.toggle('hl', r.dataset.p == pi));
-    if (!p) { Object.assign(nodeEls[pi].style, { stroke: 'var(--rust)' }); return; }
+    const p = pourOf(pi);
+    if (!p) { paintNode(pi, 'from'); return; }
     S.pour = pi;
-    Object.assign(nodeEls[pi].style, { fill: 'var(--rust)', stroke: 'var(--rust)' });
-    const o = p.order, n = o.length / 2, t0 = performance.now(), dur = Math.min(2200, 500 + n * 0.35);
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#1f5e5b';
-    ctx.fillStyle = accent; let done = 0;
-    let maxY = 0; for (let k = 1; k < o.length; k += 2) maxY = Math.max(maxY, o[k]);
+    paintNode(pi, 'from');
+    const t0 = performance.now(), dur = Math.min(2200, 500 + p.n * 0.35);
     const step = now => {
-      const upto = Math.min(n, Math.floor((now - t0) / dur * n));
-      for (let k = done; k < upto; k++) ctx.fillRect(o[2 * k] - 2, o[2 * k + 1] - 2, 5, 5);
-      done = upto;
-      if (upto < n) anim = requestAnimationFrame(step);
-      else finish();
-    };
-    const finish = () => {
-      const yb = maxY + PD.avg_w * 0.35, [a, b] = p.span;
-      gs.append(s('path', { d: `M${a} ${yb - 10}V${yb}H${b}V${yb - 10}`, fill: 'none', style: { stroke: 'var(--rust)' }, 'stroke-width': 2.2 }));
-      PD.nodes.forEach((nd, ci) => {
-        if (nd.generation !== PD.nodes[pi].generation + 1) return;
-        const inside = p.children.includes(ci);
-        Object.assign(nodeEls[ci].style, inside ? { fill: 'var(--rust)', stroke: 'var(--rust)' } : { fill: 'var(--gray)', stroke: 'var(--gray)' });
-        if (inside) gs.append(s('line', { x1: nd.cx, y1: Math.max(yb, 0), x2: nd.cx, y2: nd.y1 - 6, style: { stroke: 'var(--rust)' }, 'stroke-width': 1.2, 'stroke-dasharray': '3 3' }));
-      });
+      const upto = Math.min(p.n, Math.floor((now - t0) / dur * p.n));
+      frame([[p, upto]], 0);
+      if (upto < p.n) { anim = requestAnimationFrame(step); return; }
+      anim = null; spanMarks(p, gs);
+      PD.nodes.forEach((nd, ci) => { if (nd.generation === PD.nodes[pi].generation + 1 && p.children.includes(ci)) paintNode(ci, 'son'); });
     };
     anim = requestAnimationFrame(step);
   }
+
+  // the whole page: every man's search, one layer after the next
+  const tracing = P2.filter(p => p.children.length);
+  const waves = [...new Set(tracing.map(p => PD.nodes[p.parent].generation))].sort((a, b) => a - b).map(g => tracing.filter(p => PD.nodes[p.parent].generation === g));
+  const linkedN = new Set(tracing.flatMap(p => [p.parent, ...p.children])).size, pairsN = sum(tracing.map(p => p.children.length));
+  // the man being followed stays marked once the page is traced
+  const fp = S.follow && finalById()[S.follow];
+  const mineN = fp ? PD.nodes.findIndex(n => coreName(n.text).endsWith(fp.name)) : -1;
+  function tour(instant) {
+    resetView(); S.pour = null; S.toured = pg.id; replay.hidden = false;
+    rows.forEach(r => r.classList.add('pending'));
+    const done = [];
+    let found = 0;
+    doneL.x.fillStyle = accent;
+    const markRows = p => rows.forEach(r => { if (r.dataset.p == p.parent) { r.classList.remove('pending', 'hl'); r.classList.add('found'); } });
+    const finish = () => {
+      frame([], .62); clear(gs);
+      tracing.forEach(p => [p.parent, ...p.children].forEach(i => paintNode(i, 'linked')));
+      rows.forEach(r => r.classList.remove('pending', 'hl'));
+      if (mineN >= 0) { paintNode(mineN, 'from'); rows.forEach(r => { if (r.dataset.p == mineN) r.classList.add('hl'); }); }
+      setStatus(h('span', {}, h('b', {}, pairsN), ' father–son links among ', h('b', {}, linkedN), ' men, traced from the lines alone'), true);
+    };
+    if (instant || reduceMotion()) { tracing.forEach(p => { done.push(p); dots(doneL.x, p, p.n); markRows(p); }); finish(); return; }
+    let w = 0;
+    const wave = () => {
+      if (w >= waves.length) { finish(); return; }
+      const W = waves[w], gen = PD.nodes[W[0].parent].generation, g2 = s('g', { style: { transition: 'opacity .6s' } }); gs.append(g2);
+      gs.querySelectorAll('g').forEach(x => { if (x !== g2) x.style.opacity = 0; });
+      // men placed by the layers already traced go back to the linked colour
+      done.forEach(p => [p.parent, ...p.children].forEach(i => paintNode(i, 'linked')));
+      W.forEach(p => paintNode(p.parent, 'from'));
+      rows.forEach(r => { if (W.some(p => r.dataset.p == p.parent)) r.classList.add('hl'); });
+      setStatus(h('span', {}, h('span', { class: 'badge sm hollow' }, gen + 1), ' → ', h('span', { class: 'badge sm hollow' }, gen + 2),
+        ` tracing from ${W.length === 1 ? 'one man' : W.length + ' men'} · `, h('b', {}, found), ' links so far'));
+      const maxN = Math.max(...W.map(p => p.n)), rate = maxN / Math.min(2600, 900 + maxN * 0.6), t0 = performance.now(), fin = new Set();
+      const step = now => {
+        const k = Math.floor((now - t0) * rate);
+        frame(W.map(p => [p, Math.min(p.n, k)]), .3);
+        W.forEach(p => {
+          if (k >= p.n && !fin.has(p)) {
+            fin.add(p); spanMarks(p, g2); found += p.children.length; markRows(p);
+            p.children.forEach(ci => paintNode(ci, 'son'));
+            setStatus(h('span', {}, h('span', { class: 'badge sm hollow' }, gen + 1), ' → ', h('span', { class: 'badge sm hollow' }, gen + 2),
+              ` tracing from ${W.length === 1 ? 'one man' : W.length + ' men'} · `, h('b', {}, found), ' links so far'));
+          }
+        });
+        if (fin.size < W.length) { anim = requestAnimationFrame(step); return; }
+        anim = null; done.push(...W); W.forEach(p => dots(doneL.x, p, p.n)); w++;
+        wait = setTimeout(wave, 700);
+      };
+      anim = requestAnimationFrame(step);
+    };
+    wave();
+  }
+
   let showSkel = false;
   const tog = h('button', { class: 'btn', type: 'button', 'aria-pressed': 'false', onclick: () => { showSkel = !showSkel; skel.style.display = showSkel ? '' : 'none'; v.img.style.opacity = showSkel ? .18 : 1; tog.textContent = showSkel ? 'show the page' : 'show the structural ink'; } }, 'show the structural ink');
+  const replay = h('button', { class: 'btn', type: 'button', onclick: () => tour(false) }, '▶ trace the whole page');
+  const status = h('div', { class: 'tour-status', 'aria-live': 'polite' });
+  function setStatus(content, final) { clear(status).append(content || ''); status.classList.toggle('on', !!content); status.classList.toggle('final', !!final); }
   // relations the reader returns
   const nm = i => coreName(PD.nodes[i].text) || PD.nodes[i].text;
   const rows = [];
@@ -648,15 +741,25 @@ function readerPedigree(el, pg, P) {
     PD.relations.length ? list : h('div', { class: 'empty-note' }, 'The reader recovers no pairs from this pedigree: its layers are confused by the long title and the generation labels in the margin. Stage 2 corrects the pedigree against the image.'),
     iso.length ? h('p', { class: 'note' }, 'Left unlinked: ', h('span', { class: 'zh' }, iso.map(nm).join('、'))) : null,
     P.portals && P.portals.length ? h('p', { class: 'note' }, `Branches crossing a margin: ${P.portals.length}, recorded with the height at which they cross.`) : null);
-  const left = h('div', { class: 'panel' }, h('div', { class: 'ctrls' }, pagePicker(), tog), v.el,
+  const stage = h('div', { class: 'pv-stage' }, v.el, status);
+  const left = h('div', { class: 'panel' }, h('div', { class: 'ctrls' }, pagePicker(), replay, tog), stage,
     legend([[h('span', { class: 'badge sm hollow' }, '1'), 'generation layer'], [h('span', { style: { width: '14px', height: '4px', background: 'var(--accent)', display: 'inline-block' } }), 'the search from one man'], [sw({ color: 'var(--rust)' }), 'his span, and the sons inside it']]));
   el.append(h('div', { class: 'two wide-l' }, left, right));
-  const fp = S.follow && finalById()[S.follow];
-  const mineN = fp ? PD.nodes.findIndex((n, i) => coreName(n.text).endsWith(fp.name) && PD.pours.some(q => q.parent === i && q.children.length)) : -1;
-  const first = PD.pours.filter(p => p.children.length).sort((a, b) => b.children.length - a.children.length)[0];
-  const startP = S.pour != null && PD.pours.some(p => p.parent === S.pour) ? S.pour : mineN >= 0 ? mineN : first && first.parent;
-  if (startP != null) setTimeout(() => pour(startP), 250);
+  if (!tracing.length) replay.hidden = true;
+  // a man chosen earlier is traced again; otherwise the whole page is traced once it comes into view
+  if (pedObs) { pedObs.disconnect(); pedObs = null; }
+  if (S.pour != null && pourOf(S.pour)) { setTimeout(() => pour(S.pour), 250); return; }
+  if (!tracing.length) return;
+  if (S.toured === pg.id) { tour(true); return; }
+  rows.forEach(r => r.classList.add('pending'));
+  pedObs = new IntersectionObserver(es => {
+    if (!es.some(e => e.isIntersecting)) return;
+    pedObs.disconnect(); pedObs = null;
+    setTimeout(() => tour(false), 350);
+  }, { threshold: 0.3 });
+  pedObs.observe(v.el);
 }
+let pedObs = null;
 
 /* ============================================================ 2.1 correct */
 function diffHTML(runs) {
